@@ -218,7 +218,7 @@ macOS 无需 Zadig；冷启动若网卡枚举成 USB 2，程序会自动尝试�
 
 ## 九、开源致谢与许可证
 
-本项目采用 **GPL-2.0-only** 许可证（见 [LICENSE](LICENSE)）。构建于以下优秀开源项目之上：
+本项目采用 **GPL-2.0-only** 许可证（见 [LICENSE](LICENSE)），第三方组件版权声明与 `ffmpeg.exe`（GPL-3.0）对应源码获取信息见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。构建于以下优秀开源项目之上：
 
 - [nkozawa/fpv-display](https://github.com/nkozawa/fpv-display) — 上游桌面端 SDL3 接收器框架
 - [gilankpam/kepyur](https://github.com/gilankpam/kepyur) — 模拟 NTSC/PAL 与 HDZero DSP / Radio 引擎
@@ -239,4 +239,4 @@ macOS 无需 Zadig；冷启动若网卡枚举成 USB 2，程序会自动尝试�
 - **macOS Prebuilt `.app`**: **Coming soon** (will be uploaded once built on macOS).
 - **macOS Source Pack**: `AeroGrid-FPV-macOS-src.zip` — build on macOS 13+ via `brew install cmake pkg-config libusb sdl3 ffmpeg && ./scripts/build-macos-quadrx.sh`.
 
-Licensed under **GPL-2.0-only**.
+Licensed under **GPL-2.0-only**. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for third-party licenses and FFmpeg corresponding source information.
