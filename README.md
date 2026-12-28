@@ -1,250 +1,237 @@
-# FPV Display (macOS / Native SDL3)
+# AeroGrid-FPV
 
-**[English](#english)** | **[日本語](#日本語)**
+> 跨平台原生多路低延迟 5.8 GHz FPV 图传地面站（支持 **HDZero 数字图传 + 飞控 OSD 解码叠加** 与 **模拟图传 NTSC / PAL**）  
+> Cross-platform, multi-channel, low-latency 5.8 GHz HDZero & Analog FPV SDR Ground Station (Windows / macOS)
 
----
-
-## English
-
-A native, low-latency desktop FPV video receiver for macOS (with Linux and Windows build support) that turns cheap Realtek 88x2 USB Wi-Fi adapters—such as the **TP-Link Archer T3U Plus** (`RTL8822BU` / `RTL8812BU`)—into a 5.8 GHz SDR receiver for **Analog FPV (NTSC/PAL color)** and **HDZero** drone camera feeds.
-
-Built on the DSP and radio engine from [gilankpam/kepyur](https://github.com/gilankpam/kepyur) and the raw-IQ streaming stack from [snokvist/wifi-sdr](https://github.com/snokvist/wifi-sdr) / [OpenIPC/devourer](https://github.com/OpenIPC/devourer), paired with a native **SDL3** (Metal backend on macOS) renderer featuring an interactive HUD, 48-channel picker, DVR recording, and PNG screenshots.
-
-### Key Features
-
-- **Analog (NTSC / PAL color) & HDZero**: 3-line adaptive comb filter (`COMB`, removes OSD color fringes), 5-direction edge-adaptive deinterlacing (`ELA`, smooths jagged text), DC blind-spot repair, and 40 MS/s wideband reception enabled by default.
-- **Dual-Antenna Diversity**: Combine (`A+B`), Best (`Auto A/B`), or Single (`A`) antenna modes on 2T2R adapters.
-- **Interactive UI & Persistence**: Clickable top toolbar (`SCAN` / `CH` / `REC` / `SHOT`), clickable detected-pilot chips, 6×8 (48-channel) visual channel picker, and automatic saving/restoring of your last channel and display settings.
-- **DVR & Screenshots**: Hardware-friendly MP4 video recording (`ffmpeg` pipe with aspect-ratio metadata) and standalone zlib PNG screenshots saved to `~/Movies/FPV-Display/` (or `--output-dir`).
-- **Automatic USB 3 Switching on macOS**: Cold-plugged RTL8822BU adapters that enumerate at USB 2 are automatically switched to USB 3 SuperSpeed (5 Gbps) on startup.
-- **Self-Contained macOS `.app` Bundle**: One-command packaging script with bundled `SDL3`/`libusb`, generated icon, and ad-hoc signing.
-
-### Supported Hardware
-
-- **TP-Link Archer T3U Plus** (`2357:0138`, RTL8822BU) — verified on macOS (USB 3 / 40 MS/s continuous, 0 drops)
-- **TP-Link Archer T3U** (`2357:012d`) / **Archer T4U v3** (`2357:0115`) / Generic RTL8812BU (`0bda:b812`)
-- **Experimental (USB 2 only)**: RTL8812CU (`0bda:c812`) / RTL8812EU (`0bda:a81a`)
-- *Note*: A **USB 3.0 (5 Gbps)** port/hub is required for continuous 20/40 MS/s video streaming. Automatic USB 2 → USB 3 mode switching runs on startup (disable with `--no-usb3-switch`).
-
-### Building on macOS
-
-#### 1. Dependencies (Homebrew)
-
-```bash
-brew install cmake pkg-config libusb sdl3 ffmpeg
-```
-*(Note: `ffmpeg` is optional and only needed for MP4 DVR recording.)*
-
-#### 2. Initialize Submodules
-
-```bash
-git submodule update --init third_party/kepyur
-git -C third_party/kepyur submodule update --init third_party/wifi-sdr
-git -C third_party/kepyur/third_party/wifi-sdr submodule update --init external/devourer
-```
-
-#### 3. Generate MIPS16e2 On-Chip Streamer Headers (only if missing or updating `wifi-sdr`)
-
-Pre-generated headers are already included in `generated/wsdr_fw/`. To regenerate them from `stream8822b.S` / `stream8822c.S` using Docker (or a local `mipsel-linux-gnu-as`):
-
-```bash
-./scripts/gen-mips-fw.sh
-```
-
-#### 4. Build
-
-```bash
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build -j
-ctest --test-dir build -R fpv_unit_tests --output-on-failure
-```
-
-#### 5. Package as a macOS `.app` Bundle (Optional)
-
-Build a standalone `FPV Display.app` (with relocated `SDL3`/`libusb` dylibs and app icon) launchable from Finder or Spotlight:
-
-```bash
-./scripts/build-macos-app.sh
-open "build/FPV Display.app"
-```
-
-### Usage
-
-```bash
-# List connected compatible USB adapters
-./build/fpv-display --list-devices
-
-# Select a specific adapter when multiple dongles are plugged in
-./build/fpv-display --device 0
-./build/fpv-display --bus 2 --port 2.2
-
-# Launch (auto-scans analog VTXs on first run, or restores your last tuned channel)
-./build/fpv-display
-
-# Tune directly to a channel name or frequency (MHz)
-./build/fpv-display --watch F3
-./build/fpv-display --watch 5780
-
-# Scan or watch HDZero
-./build/fpv-display --scan both
-./build/fpv-display --watch R1 --kind hdz
-
-# Start fullscreen
-./build/fpv-display --watch R4 --fullscreen
-
-# USB 3 stability tuning (normally automatic; see docs/usb3-stability.md)
-./build/fpv-display --watch F3 --unwedge-us 100 --usb-depth 768 --usb-timeout 200
-```
-
-#### Keyboard & Mouse Controls
-
-The top toolbar (`SCAN` / `CH` / `REC` / `SHOT`), bottom detected-pilot chips, and 48-channel picker all support **mouse clicks**. Channel and picture preferences are saved automatically and restored on the next launch (pass `--reset-config` to ignore saved settings).
-
-| Key | Action |
-| :--- | :--- |
-| `S` | Start / stop 5.8 GHz scan |
-| `Space` / `T` | Toggle 48-channel visual picker |
-| `↑` / `↓` | Previous / next channel (1–8) |
-| `B` | Cycle band (`R` / `F` / `E` / `B` / `A` / `L`) |
-| `1`–`9` | Tune directly to detected pilot #1–#9 |
-| `M` | Toggle video system (Analog ⇔ HDZero) |
-| `D` | Cycle antenna diversity (`Combine A+B` / `Best` / `Single A`) |
-| `C` | Toggle 3-line adaptive comb filter (default: ON) |
-| `I` | Toggle 5-direction ELA deinterlacing (default: ON) |
-| `E` | Toggle analog sample rate (`40 MS/s BW40` ⇔ `20 MS/s BW20`) |
-| `U` | Toggle adapter DC blind-spot repair (default: ON) |
-| `G` / `+` / `-` | Toggle AUTO gain ⇔ adjust fixed gain (dB) |
-| `L` | Toggle low-latency strip updates |
-| `V` | Start / stop MP4 DVR recording (`~/Movies/FPV-Display/`, requires `ffmpeg`) |
-| `P` | Save PNG screenshot (`~/Movies/FPV-Display/`) |
-| `R` | Record 5 s of raw I/Q samples (`.cs16` + `.json`) |
-| `F` | Toggle fullscreen |
-| `H` / `Tab` | Toggle HUD overlay |
-| `O` | Retry opening adapter (on connection error) |
-| `Q` / `Esc` | Close picker or quit |
-
-### Cross-Platform Support & CI
-
-While focused on macOS, `fpv-display` also supports Linux (with udev rules and `rtw88_8822bu` blacklist) and Windows (Zadig WinUSB + MSYS2 MinGW64). See [docs/setup-platforms.md](docs/setup-platforms.md) for platform-specific instructions, and [docs/usb3-stability.md](docs/usb3-stability.md) for USB 3 buffer sizing, C2H RX-DMA unwedge recovery, and hub/connector troubleshooting.
-
-### License
-
-**GPL-2.0-only** ([LICENSE](LICENSE)), matching `gilankpam/kepyur`, `snokvist/wifi-sdr`, `OpenIPC/devourer`, and `Auburn/fpvDROID` (on-chip C2H unwedge recovery).
+**AeroGrid-FPV**（原开发代号 `FPV-QuadRX`，基于开源项目 [nkozawa/fpv-display](https://github.com/nkozawa/fpv-display) 深度改良优化）可将廉价的 Realtek **RTL8812BU / RTL8822BU** USB 3.0 无线网卡（如 **TP-Link Archer T3U Plus**）变成高性能多路 5.8 GHz SDR 图传接收地面站。
 
 ---
 
-## 日本語
+## 一、下载与版本说明
 
-TP-Link Archer T3U Plus (RTL8822BU / RTL8812BU) などの Realtek 88x2 USB Wi-Fi アダプターを SDR 受信機として使い、5.8GHz FPV ドローンのカメラ映像（**アナログ NTSC/PAL カラー** および **HDZero**）を低遅延で表示するネイティブデスクトップアプリです。
+| 平台 | 文件 | 当前状态 | 使用说明 |
+| :--- | :--- | :--- | :--- |
+| **Windows (x64)** | `AeroGrid-FPV-win64.zip` | ✅ **开箱即用（免安装）** | 解压后完成一次 Zadig `WinUSB` 驱动替换即可直接双击 `fpv-quadrx.exe` 使用（已内置 `SDL3.dll`、`ffmpeg.exe`、Betaflight OSD 字库 `osd/BTFL_000.bmp` 及 USB 诊断脚本） |
+| **macOS (Apple Silicon / Intel)** | **免编译 `.app` 安装包** | ⏳ **暂未上传，待后续补充** | 待朋友在 macOS 环境完成打包后会第一时间补充上传至 [GitHub Releases](https://github.com/xizhexu-svg/AeroGrid-FPV/releases) |
+| **macOS (源码编译包)** | `AeroGrid-FPV-macOS-src.zip` | ✅ **可下载后自行编译** | 当前需在 **macOS 13+** 上解压并运行 `./scripts/build-macos-quadrx.sh` 编译打包生成 `FPV-QuadRX.app`（详见下文 [macOS 编译指南](#四macos-源码编译与使用)） |
 
-[gilankpam/kepyur](https://github.com/gilankpam/kepyur)（DSP / Radio 層）および [snokvist/wifi-sdr](https://github.com/snokvist/wifi-sdr) / [OpenIPC/devourer](https://github.com/OpenIPC/devourer)（RTL8812BU 生 I/Q ストリーミング層）をベースに、SDL3（macOS では Metal バックエンド）によるネイティブ表示・HUD・マウス／キーボード操作・DVR 録画・スクリーンショット保存を備えています。
+请前往 **[GitHub Releases](https://github.com/xizhexu-svg/AeroGrid-FPV/releases)** 下载对应压缩包。
 
-### 対応ハードウェア
+---
 
-- **TP-Link Archer T3U Plus** (`2357:0138`, RTL8822BU) — macOS 実機確認済み（USB 3 / 40 MS/s 連続 0 ドロップ）
-- **TP-Link Archer T3U** (`2357:012d`) / **Archer T4U v3** (`2357:0115`) / 汎用 RTL8812BU (`0bda:b812`)
-- **実験的対応（USB 2 のみ）**: RTL8812CU (`0bda:c812`) / RTL8812EU (`0bda:a81a`)
-- ※ **USB 3.0 ポート**（変換ハブを使う場合も 5Gbps 対応）への接続が必要です。コールドプラグ直後に USB 2 で認識された場合でも、`fpv-display` 起動時に自動で USB 3 モードへ切り替えます（`--no-usb3-switch` で無効化可）。
+## 二、核心特性
 
-### ビルド方法 (macOS)
+- **1~8 路多网卡真正并行低延迟接收**：插入多张 RTL8812BU / RTL8822BU USB 3.0 网卡时，每张网卡拥有独立的 `kp::Radio`、DSP 管线、GPU 纹理和 DVR 录像，互不阻塞。Windows 端按核轮询亲和性绑定（跳过 CPU 0 留给 UI/系统中断），默认关闭 VSync 并使用 `timeBeginPeriod(1)` 1ms 定时精度与局部条带（dirty-strip）纹理上传压低显示延迟。
+- **单卡双路同时直收（`sim40m`）**：仅用 1 张网卡即可在双屏模式下尝试同时直收 40 MS/s 窗口内的两路频点（如窄带 `F1+F2`；超出窗口跨度的频点组合如 `R1+R2` 会停在待配对提示，可选择绿框推荐邻频或一键配对）。
+- **单卡分时轮询监看（TDM）**：点击顶栏 **轮询**、按 `T` 或启动加 `--tdm-quad`，可在单张网卡上分时切换监看多路画面（当前接收路标「轮询接收」，其余路冻结上一帧，适合检查画面，不适合同时低延迟飞行）。
+- **HDZero 数字图传增强与 Betaflight 飞控 OSD**：
+  - 解码 HDZero 伴随数据链路（含 misaligned `place_` 卡死修复），将飞控 OSD 字符与 VTX 状态实时叠加至画面（默认开启，可按 `I` 开关）。
+  - 防马赛克优化：坏帧 / 零包丢弃保护（避免花屏上屏）、无效亮度块邻块修补、偏频 DC-Notch 1 阶 HPF 自适应逆滤波、宽滞后 AGC 减少 RTL8822B LNA 阶跃抖动。
+  - C2H RX-DMA 自适应防卡死恢复（`--unwedge-us auto`），正常主机保持关闭避免误触发丢包，检测到约 200 ms 卡死才在 USB 3 上启用恢复。
+- **模拟图传（NTSC / PAL 彩色）**：3 行自适应梳状滤波（去除 OSD 彩色毛边）、5 方向边缘自适应去隔行（ELA）与 DC 盲点修复。
+- **交互界面与 DVR 工具**：
+  - 48 频点可视化选择器（`C` / `Space`）、中文化顶栏（单屏 / 双屏 / 四屏 / 频点 / 设置 / 单卡双路 / 轮询 / 扫描USB / 垂直同步）。
+  - 内置 DVR MP4 录像（调用程序旁 `ffmpeg.exe` 或系统 `ffmpeg`）、PNG 截图与诊断抓包（`D`）。
+- **Windows 低延迟 USB 优化**：静态编译定制 `libusb 1.0.29`，支持 WinUSB `RAW_IO`、IOCP 线程 `THREAD_PRIORITY_TIME_CRITICAL` + MMCSS `Pro Audio` 与批量完成队列 `GetQueuedCompletionStatusEx`。
 
-#### 1. 依存パッケージ（Homebrew）
+---
 
+## 三、支持硬件
+
+| VID:PID | 型号 / 芯片 | 说明 |
+| :--- | :--- | :--- |
+| `0BDA:B812` | 通用 RTL8812BU / RTL8822BU | 主力推荐芯片 |
+| `2357:0138` | TP-Link Archer T3U Plus (RTL8822BU) | 已验证 USB 3 / 40 MS/s 连续接收 |
+| `2357:0115` | TP-Link Archer T4U v3 | 支持 |
+| `2357:012D` | TP-Link Archer T3U | 支持 |
+| `0BDA:C812` | RTL8812CU | 实验性（偏 USB 2） |
+| `0BDA:A81A` | RTL8812EU | 实验性（偏 USB 2） |
+
+> **重要提示**：
+> - 一块 RTL8812BU / RTL8822BU 芯片同一时刻只能锁定一个中心频点（最高 ~40 MHz 带宽），**真正 4 路同时低延迟接收需要 4 张 USB 3.0 网卡**。
+> - **HDZero 必须插在原生 USB 3.0（5 Gbps / SuperSpeed，`SSxx`）接口**。插在 USB 2.0 口、普通延长线或劣质扩展坞上会显示红色 `USB2!` 警告并严重花屏/马赛克。
+> - 多卡同时接收 3~4 路 HDZero 时，建议分散插入主板不同侧的 USB 3.x 主控制器，或使用独立主控的 PCIe USB 3.0 扩展卡。
+
+---
+
+## 四、Windows 快速上手（免安装版）
+
+### 1. 解压压缩包
+将 `AeroGrid-FPV-win64.zip` 解压到任意英文路径或无特殊权限的目录（不要直接在压缩包内双击运行）。
+
+### 2. 运行 USB 诊断脚本（必做）
+在解压目录中打开 PowerShell 运行：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\check_usb_windows.ps1
+```
+
+重点确认：
+- **驱动服务** 必须为 **`WinUSB`**（若为 `RtlWlanu`，请按下一步替换）
+- **ACPI 端口** 应为 **`SSxx`（USB 3.0 SuperSpeed）**；若是 `HSxx`（USB 2.0 HighSpeed），请更换主板蓝色 USB 3.0 / USB-C 接口。
+
+### 3. 用 Zadig 切换 WinUSB 驱动（每张网卡仅需一次）
+1. 下载并打开 [Zadig](https://zadig.akeo.ie/)
+2. 菜单点击 **Options → List All Devices**
+3. 下拉选择 `Realtek 8812BU Wireless LAN ...`（确认 VID:PID 为 `0BDA:B812` 或 `2357:0138` 等）
+4. 右侧目标驱动选择 **`WinUSB`**，点击 **Replace Driver**
+5. *如何恢复普通 Wi-Fi 上网*：设备管理器 → 通用串行总线设备 → 右键卸载该设备（勾选删除驱动程序）→ 重新拔插网卡即可恢复。
+
+### 4. 启动程序
+直接双击 `fpv-quadrx.exe`，或在命令行指定参数启动：
+
+```powershell
+# 查看 libusb 可见的 WinUSB 网卡与 USB 拓扑警告
+.\fpv-quadrx.exe --list-devices
+
+# 默认启动（默认单屏，若存在已保存配置则自动恢复）
+.\fpv-quadrx.exe
+
+# 忽略已保存的 quad_config.ini，回到默认单屏
+.\fpv-quadrx.exe --reset-config
+
+# 自定义 4 路全部 HDZero
+.\fpv-quadrx.exe --slot 1:R1:hdz --slot 2:R3:hdz --slot 3:R6:hdz --slot 4:R8:hdz
+
+# 自定义 4 路全部模拟
+.\fpv-quadrx.exe --slot 1:R1:analog --slot 2:R3:analog --slot 3:R6:analog --slot 4:R8:analog
+
+# 指定槽位数量（支持 1~8 路）
+.\fpv-quadrx.exe --slots 2
+.\fpv-quadrx.exe --slots 6
+
+# 单张网卡开启 TDM 轮询监看
+.\fpv-quadrx.exe --tdm-quad
+```
+
+更多细节可查看 [README_QUAD_CN.md](README_QUAD_CN.md)。
+
+---
+
+## 五、macOS 源码编译与使用
+
+> **说明**：目前 macOS 免编译 `.app` 安装包暂未上传，需要等朋友编译打包完成后补充上传至 Releases。现在如需在 Mac 上使用，请先下载 `AeroGrid-FPV-macOS-src.zip`（或克隆本仓库），在 **macOS 13+** 上自行编译。
+
+### 1. 安装依赖（Homebrew）
 ```bash
 brew install cmake pkg-config libusb sdl3 ffmpeg
 ```
-（※ `ffmpeg` は MP4 DVR 録画を使う場合のみ必要です）
+（`ffmpeg` 用于 MP4 DVR 录像；若检测到 Homebrew 的 `ffmpeg`，打包脚本会一并打入 `.app`。）
 
-#### 2. サブモジュール取得
+### 2. 获取源码
+- **方式 A**：解压 `AeroGrid-FPV-macOS-src.zip` 并进入解压目录（源码包已包含子模块代码，无需再执行 `git submodule update`）。
+- **方式 B**：克隆 GitHub 仓库并初始化嵌套子模块：
+  ```bash
+  git clone https://github.com/xizhexu-svg/AeroGrid-FPV.git
+  cd AeroGrid-FPV
+  git submodule update --init third_party/kepyur
+  git -C third_party/kepyur submodule update --init third_party/wifi-sdr
+  git -C third_party/kepyur/third_party/wifi-sdr submodule update --init external/devourer
+  ```
 
+### 3. 一键编译并打包 `.app`
 ```bash
-git submodule update --init third_party/kepyur
-git -C third_party/kepyur submodule update --init third_party/wifi-sdr
-git -C third_party/kepyur/third_party/wifi-sdr submodule update --init external/devourer
+chmod +x scripts/build-macos-quadrx.sh scripts/build-macos-app.sh
+./scripts/build-macos-quadrx.sh
 ```
 
-#### 3. MIPS16e2 オンチップストリーマヘッダの生成（通常は不要／更新時のみ）
+成功后生成：
+- `build-macos/FPV-QuadRX.app`
+- `dist/FPV-QuadRX-macOS-arm64.zip` 或 `dist/FPV-QuadRX-macOS-x86_64.zip`
 
-事前生成済みのヘッダは `generated/wsdr_fw/` に同梱されています。再生成が必要な場合のみ、Docker（またはローカルの `mipsel-linux-gnu-as`）で実行します：
-
+### 4. 启动与使用
 ```bash
-./scripts/gen-mips-fw.sh
+open "build-macos/FPV-QuadRX.app"
+```
+如系统提示“无法打开”或已损坏，先移除隔离属性：
+```bash
+xattr -dr com.apple.quarantine "build-macos/FPV-QuadRX.app"
+```
+macOS 无需 Zadig；冷启动若网卡枚举成 USB 2，程序会自动尝试切到 USB 3。录像和截图默认保存到 `~/Movies/FPV-QuadRX`。
+
+查看设备：
+```bash
+./build-macos/fpv-quadrx --list-devices
 ```
 
-#### 4. ビルド
+详见 [README_MAC_CN.md](README_MAC_CN.md)。
 
-```bash
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build -j
-ctest --test-dir build -R fpv_unit_tests --output-on-failure
-```
+---
 
-#### 5. macOS `.app` バンドル化（任意）
+## 六、常用快捷键与鼠标操作
 
-Finder や Spotlight からダブルクリック起動できる自己完結型 `.app`（`SDL3` / `libusb` 同梱・アイコン付き）を作成できます：
-
-```bash
-./scripts/build-macos-app.sh
-open "build/FPV Display.app"
-```
-
-### 使い方
-
-```bash
-# 接続中の対応 USB アダプターを一覧表示
-./build/fpv-display --list-devices
-
-# 複数アダプター接続時に特定のアダプターを指定して起動
-./build/fpv-display --device 0
-./build/fpv-display --bus 2 --port 2.2
-
-# 自動スキャンして検出されたアナログ VTX を表示（初回起動時／前回 CH がある場合は自動復元）
-./build/fpv-display
-
-# チャンネル名または周波数（MHz）を直接指定して表示
-./build/fpv-display --watch F3
-./build/fpv-display --watch 5780
-
-# HDZero をスキャン／表示
-./build/fpv-display --scan both
-./build/fpv-display --watch R1 --kind hdz
-
-# フルスクリーン起動（3ライン・コムフィルタ／ELA はデフォルト ON）
-./build/fpv-display --watch R4 --fullscreen
-```
-
-#### キーボード・マウス操作
-
-上部ツールバー（`SCAN` / `CH` / `REC` / `SHOT`）および下部パイロット一覧・48ch チャンネルピッカーは**マウスクリック操作**に対応しています。また、チャンネル・画質設定は自動保存され、次回起動時に復元されます（`--reset-config` で無視）。
-
-| キー | 動作 |
+| 按键 / 操作 | 功能 |
 | :--- | :--- |
-| `S` | 5.8GHz スキャン開始 / 途中停止 |
-| `Space` / `T` | 48ch チャンネルピッカー開閉（マウスで任意のバンド/CH へ選局） |
-| `↑` / `↓` | チャンネル切替（1〜8） |
-| `B` | バンド切替（R / F / E / B / A / L） |
-| `1`〜`9` | スキャン検出済みパイロットへ直接選局 |
-| `M` | 方式切替（Analog ⇔ HDZero） |
-| `D` | アンテナダイバーシティ切替（Combine A+B / Best / Single A） |
-| `C` | アナログ 3ライン・コムフィルタ ON/OFF（既定 ON） |
-| `I` | 5方向エッジ適応デインターレース (ELA) ON/OFF（既定 ON） |
-| `E` | アナログ受信レート切替（40 MS/s BW40 ⇔ 20 MS/s BW20） |
-| `U` | DC フィルタ補正（Blind-spot repair）ON/OFF |
-| `G` / `+` / `-` | ゲイン切替（AUTO ⇔ 固定 dB 調整） |
-| `L` | 低遅延ストリップ描画 ON/OFF |
-| `V` | DVR 動画録画 (MP4) 開始 / 停止（`~/Movies/FPV-Display/` へ保存、要 `ffmpeg`） |
-| `P` | スクリーンショット (PNG) 保存（`~/Movies/FPV-Display/` へ保存） |
-| `R` | 5秒間の生 I/Q 録画（`.cs16` + `.json`） |
-| `F` | フルスクリーン切替 |
-| `H` / `Tab` | HUD オーバーレイ表示 ON/OFF |
-| `O` | アダプタ再オープン（接続エラー時） |
-| `Q` / `Esc` | ピッカーを閉じる / 終了 |
+| `1` ~ `8` / 单击标题栏 | 选中对应通道（青色高亮边框） |
+| 多屏时单击画面 / `F` / `ESC` | 放大该路 / 返回当前分屏 |
+| `C` / `Space` | 打开/关闭当前通道的 48 频点可视化选择器 |
+| `M` | 切换当前通道制式：**HDZero ↔ 模拟（Analog）** |
+| `[` / `]` 或 `↑` / `↓` | 微调切换上/下一个频道 |
+| `S` | 扫描当前通道所在频段（单卡双路同时直收时会拒绝扫描） |
+| `A` | 切换天线分集模式：**合并 / 择优 / 单天线**（单卡双路固定单天线路径 A） |
+| `D` | 开始/停止诊断抓包（单卡双路同时直收时抓双路 `raw_dual`） |
+| `V` | 开始/停止当前通道 DVR MP4 录像 |
+| `P` | 保存当前通道 PNG 截图 |
+| 顶栏 **单卡双路** | 切到双屏并进入 40 MS/s 同时直收；跨度不够时显示待配对 |
+| 顶栏 **轮询** / `T` | 开启/关闭单网卡 TDM 轮询模式 |
+| `R` | 重新扫描并绑定新插入的 WinUSB 网卡 |
+| `H` | 显示/隐藏 HUD 叠加层 |
+| `I` | 打开/关闭 HDZero 飞控 OSD 叠加（默认开） |
+| `O` | 打开/关闭设置面板 |
+| `F11` | 窗口全屏切换 |
+| `Q` | 保存配置并退出 |
 
-### マルチプラットフォーム対応 & CI / USB 3 安定化メモ
+---
 
-- macOS を主眼としつつ、Linux（udev ルール + `rtw88_8822bu` ブラックリスト）および Windows（Zadig WinUSB + MSYS2 MinGW64）でのビルドにも対応しています。詳細は [docs/setup-platforms.md](docs/setup-platforms.md) を参照してください。
-- USB 3 バッファ深度（`--usb-depth`）・タイムアウト（`--usb-timeout`）・チップ内 C2H RX-DMA 復帰（`--unwedge-us`）・ハブやコネクタ接触起因のドロップ対処については [docs/usb3-stability.md](docs/usb3-stability.md) にまとめています。
+## 七、防马赛克 / 降延迟排查清单
 
-### ライセンス
+1. **检查 USB 2.0 (`HSxx`)**：HDZero 需要 ~40 MS/s 连续带宽，如顶部出现红色 **`USB2!`** 警告，请立即更换原生 USB 3.0 蓝色接口或 USB-C 接口。
+2. **多卡带宽分散**：单条 USB 3.0 5 Gbps 根控制器同时跑 3~4 路 HDZero 会逼近带宽上限，请分散到不同主控制器。
+3. **C2H RX-DMA 自适应恢复（`--unwedge-us auto`）**：默认 `auto`，检测到约 200 ms 卡死才触发 100 µs 复位；少数易卡死主控可手动测试 `--unwedge-us 300`。
+4. **队列深度调节**：单卡或单路默认 768，多网卡默认 512。如 HUD `D:` 丢包计数增长可尝试 `--usb-depth 768`；追求极限低延迟可尝试 `--usb-depth 256`。
+5. **射频过载 / 频点偏移**：图传天线距网卡过近（< 50 cm）且高功率时可能导致前端削顶马赛克；测试时建议把 VTX 调至 **25 mW / Pit Mode** 并保持 1 米以上距离，拧紧接收天线。
+6. **坏帧过滤**：HDZero 损坏帧会被丢弃并保持上一张完整画面，链路持续损坏时画面暂停直到下一张好帧到达。
 
-**GPL-2.0-only**（[LICENSE](LICENSE)）— `gilankpam/kepyur`、`snokvist/wifi-sdr`、`OpenIPC/devourer`、および `Auburn/fpvDROID`（チップ内 C2H 復帰処理）に準拠します。
+---
+
+## 八、Windows 源码构建（开发者）
+
+仓库使用 `scripts/apply_patches.py` 在构建期自动向 `build/patched/` 应用第三方源码补丁，不污染子模块。
+
+1. 安装 **Visual Studio 2022 Community**（含 LLVM/Clang 与 Ninja 组件）和 **Python 3**。
+2. 初始化嵌套子模块（同上）。
+3. 准备二进制依赖（因体积较大未纳入 git 仓库）：
+   - 将 SDL3 3.2.10 x64 开发包解压至 `deps/sdl3/SDL3-3.2.10/`
+   - （可选，用于 DVR 录像）将 `ffmpeg.exe` 与 `LICENSE.txt` 放入 `deps/ffmpeg/`
+4. 运行构建脚本：
+   ```cmd
+   build_win.cmd
+   ```
+   成功后可执行文件及运行库会输出到 `build/` 与 `dist/`。
+
+技术架构与深度设计文档见 [docs/FPV-QuadRX-项目文档.md](docs/FPV-QuadRX-项目文档.md)。
+
+---
+
+## 九、开源致谢与许可证
+
+本项目采用 **GPL-2.0-only** 许可证（见 [LICENSE](LICENSE)）。构建于以下优秀开源项目之上：
+
+- [nkozawa/fpv-display](https://github.com/nkozawa/fpv-display) — 上游桌面端 SDL3 接收器框架
+- [gilankpam/kepyur](https://github.com/gilankpam/kepyur) — 模拟 NTSC/PAL 与 HDZero DSP / Radio 引擎
+- [snokvist/wifi-sdr](https://github.com/snokvist/wifi-sdr) — RTL88xx 原始 IQ 流与片上 MIPS16e2 固件
+- [OpenIPC/devourer](https://github.com/OpenIPC/devourer) — Realtek Jaguar2/3 USB HAL
+- [Auburn/fpvDROID](https://github.com/Auburn/fpvDROID) — RTL8822B C2H RX-DMA unwedge 防卡死恢复机制
+
+---
+
+## English Summary
+
+**AeroGrid-FPV** (formerly `FPV-QuadRX`, forked and heavily enhanced from [nkozawa/fpv-display](https://github.com/nkozawa/fpv-display)) is a native, cross-platform, multi-channel, low-latency 5.8 GHz FPV SDR ground station supporting **HDZero** (with decoded Betaflight OSD overlay) and **Analog FPV (NTSC/PAL)** via Realtek **RTL8812BU / RTL8822BU** USB 3.0 Wi-Fi adapters.
+
+### Downloads ([Releases](https://github.com/xizhexu-svg/AeroGrid-FPV/releases))
+- **Windows (x64) Portable**: `AeroGrid-FPV-win64.zip` — **ready to run** (includes `fpv-quadrx.exe`, `SDL3.dll`, `ffmpeg.exe`, `osd/BTFL_000.bmp`, and `check_usb_windows.ps1`). Run `check_usb_windows.ps1` and switch adapter driver to `WinUSB` using [Zadig](https://zadig.akeo.ie/), then launch `fpv-quadrx.exe`.
+- **macOS Prebuilt `.app`**: **Coming soon** (will be uploaded once built on macOS).
+- **macOS Source Pack**: `AeroGrid-FPV-macOS-src.zip` — build on macOS 13+ via `brew install cmake pkg-config libusb sdl3 ffmpeg && ./scripts/build-macos-quadrx.sh`.
+
+Licensed under **GPL-2.0-only**.

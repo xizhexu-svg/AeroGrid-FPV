@@ -4,6 +4,7 @@
 #include "stream88xx.h"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <cstring>
@@ -83,7 +84,11 @@ void tune_usb3_link(Session &s, Reg &r) {
   const int rc_u2 = libusb_control_transfer(s.handle(), 0x00, 1, 49, 0, nullptr, 0, 500);
   uint16_t phy_before = 0, phy_after = 0;
   bool phy_written = false;
+  uint8_t ff08_before = 0, ff08_after = 0;
   try {
+    ff08_before = r.r8(0xFF08);
+    r.m8(0xFF08, 0x18, 0);
+    ff08_after = r.r8(0xFF08);
     const uint32_t sys_cfg1 = r.r32(0x00F0);
     const uint32_t cut = (sys_cfg1 >> 12) & 0xFu;
     if (cut == 3) {  // Cut D
@@ -101,8 +106,9 @@ void tune_usb3_link(Session &s, Reg &r) {
   } catch (...) {
   }
   if (!logged.exchange(true)) {
-    std::fprintf(stderr, "stream: USB 3 link tune: clear U1=%d U2=%d, cut-D PHY[0x01] 0x%04x -> 0x%04x%s\n",
-                 rc_u1, rc_u2, phy_before, phy_after, phy_written ? " (updated)" : "");
+    std::fprintf(stderr,
+                 "stream: USB 3 link tune: clear U1=%d U2=%d, 0xFF08: 0x%02x -> 0x%02x, cut-D PHY[0x01] 0x%04x -> 0x%04x%s\n",
+                 rc_u1, rc_u2, ff08_before, ff08_after, phy_before, phy_after, phy_written ? " (updated)" : "");
   }
 }
 

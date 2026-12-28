@@ -7,6 +7,7 @@
 #include <condition_variable>
 #include <cstdio>
 #include <cstring>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <stdexcept>
@@ -66,10 +67,6 @@ void rtl_w(libusb_device_handle *h, uint16_t addr, uint32_t val, int len) {
   if (rc != len) throw std::runtime_error(std::string("write reg failed: ") + libusb_error_name(rc));
 }
 
-// Send the final NO_PDN_CHIPOFF (0xc4 |= BIT17) write asynchronously with a hard wall-clock bound.
-// Because this register write causes an immediate USB hardware disconnect, macOS's Darwin libusb
-// backend can hang in synchronous libusb_control_transfer() or libusb_release_interface() if the
-// disconnect races with IOKit's DeviceRequestAsyncTO completion callback.
 struct AsyncCtrlCtx {
   std::atomic<bool> done{false};
   std::atomic<bool> orphaned{false};
@@ -119,7 +116,6 @@ void send_chipoff_bounded(libusb_context *ctx, libusb_device_handle *h, uint32_t
     libusb_free_transfer(x);
     delete c;
   } else {
-    // Still pending inside IOKit after cancel: let callback free it if it ever fires.
     c->orphaned.store(true, std::memory_order_release);
   }
 }
@@ -129,7 +125,7 @@ struct SwitchShared {
   std::condition_variable cv;
   wsdr::Usb3Switch res = wsdr::Usb3Switch::Failed;
   std::string detail;
-  bool requested = false;  // NO_PDN_CHIPOFF was sent; safe to start polling USB 3 even if teardown stalls
+  bool requested = false;
   bool finished = false;
 };
 
@@ -188,7 +184,9 @@ wsdr::Usb3Switch request_usb3_safe(uint16_t pid, int bus, const std::string &por
     }
     libusb_unref_device(dev);
 
+#ifndef _WIN32
     libusb_set_auto_detach_kernel_driver(h, 1);
+#endif
     if (const int rc = libusb_claim_interface(h, 0); rc != 0) {
       libusb_close(h);
       libusb_exit(ctx);
@@ -207,7 +205,6 @@ wsdr::Usb3Switch request_usb3_safe(uint16_t pid, int bus, const std::string &por
         if (!(pad & ((3u << 18) | (1u << 20)))) {
           res = wsdr::Usb3Switch::Unsupported;
         } else {
-          // halmac set_usb_mode_88xx (force=true for cold-plugged macOS adapters)
           rtl_w(h, 0x10c3, rtl_r(h, 0x10c3, 1) & ~1u, 1);
           pad = (pad & ~(3u << 18)) | (2u << 18) | (1u << 16);  // USB23_SW_MODE=U3, RSM_EN
           rtl_w(h, 0xc4, pad, 4);
@@ -216,7 +213,6 @@ wsdr::Usb3Switch request_usb3_safe(uint16_t pid, int bus, const std::string &por
           std::this_thread::sleep_for(std::chrono::milliseconds(1));
           pad = rtl_r(h, 0xc4, 4);
 
-          // Trigger disconnect asynchronously with bounded wait.
           send_chipoff_bounded(ctx, h, pad | (1u << 17));
           disconnected = true;
           res = wsdr::Usb3Switch::Requested;
@@ -228,7 +224,6 @@ wsdr::Usb3Switch request_usb3_safe(uint16_t pid, int bus, const std::string &por
     }
 
     if (disconnected) {
-      // Notify caller immediately so macOS teardown races in libusb_close/libusb_exit cannot stall startup.
       {
         std::lock_guard<std::mutex> lk(shared->m);
         shared->res = res;
@@ -236,7 +231,6 @@ wsdr::Usb3Switch request_usb3_safe(uint16_t pid, int bus, const std::string &por
         shared->requested = true;
       }
       shared->cv.notify_all();
-      // Skip libusb_release_interface() on a disconnected device (known macOS IOKit hang trigger).
       libusb_close(h);
       libusb_exit(ctx);
       std::lock_guard<std::mutex> lk(shared->m);
@@ -250,7 +244,6 @@ wsdr::Usb3Switch request_usb3_safe(uint16_t pid, int bus, const std::string &por
     }
   });
 
-  // Watchdog: wait up to 2.5 s for either completion or NO_PDN_CHIPOFF dispatch.
   const auto dl = clk::now() + std::chrono::milliseconds(2500);
   {
     std::unique_lock<std::mutex> lk(shared->m);
@@ -259,7 +252,6 @@ wsdr::Usb3Switch request_usb3_safe(uint16_t pid, int bus, const std::string &por
       shared->cv.wait_for(lk, std::chrono::milliseconds(50));
     }
     if (shared->requested && !shared->finished) {
-      // Give libusb_close/libusb_exit a brief window to complete cleanly before detaching.
       shared->cv.wait_for(lk, std::chrono::milliseconds(400), [&] { return shared->finished; });
     }
     if (shared->finished) {
@@ -270,20 +262,31 @@ wsdr::Usb3Switch request_usb3_safe(uint16_t pid, int bus, const std::string &por
       return r;
     }
     if (shared->requested) {
-      if (detail) *detail = "(macOS USB teardown detached)";
+      if (detail) *detail = "(USB teardown detached)";
       lk.unlock();
       worker.detach();
       return wsdr::Usb3Switch::Requested;
     }
   }
 
-  // Watchdog expired (or user canceled) while stuck in IOKit/libusb.
   worker.detach();
   if (detail) *detail = (cancel && cancel->load()) ? "canceled" : "USB 3 switch timed out in libusb";
   return wsdr::Usb3Switch::Failed;
 }
 
 }  // namespace
+
+std::string adapter_key(const UsbAdapterInfo &info) {
+  return std::to_string(info.bus) + ":" + info.port;
+}
+
+bool is_bus_port_claimed(int bus, const std::string &port,
+                         const std::vector<std::pair<int, std::string>> &claimed_bus_ports) {
+  for (const auto &bp : claimed_bus_ports) {
+    if (bp.first == bus && bp.second == port) return true;
+  }
+  return false;
+}
 
 std::string known_adapter_model(uint16_t vid, uint16_t pid, uint16_t rtl_pid) {
   if (vid == 0x2357 && pid == 0x0138) return "TP-Link Archer T3U Plus";
@@ -297,8 +300,13 @@ std::string known_adapter_model(uint16_t vid, uint16_t pid, uint16_t rtl_pid) {
 
 std::vector<UsbAdapterInfo> list_usb_adapters() {
   std::vector<UsbAdapterInfo> out;
-  libusb_context *ctx = nullptr;
-  if (libusb_init(&ctx) != 0) return out;
+  /* Keep one process-lifetime context. On Darwin, libusb_exit of a temporary
+   * enumeration context can race an open session and leave dpriv->device NULL,
+   * which then crashes in darwin_submit_transfer. */
+  static std::mutex list_mu;
+  static libusb_context *ctx = nullptr;
+  std::lock_guard<std::mutex> lk(list_mu);
+  if (!ctx && libusb_init(&ctx) != 0) return out;
 
   libusb_device **list = nullptr;
   const ssize_t n = libusb_get_device_list(ctx, &list);
@@ -323,7 +331,6 @@ std::vector<UsbAdapterInfo> list_usb_adapters() {
   }
 
   if (list) libusb_free_device_list(list, 1);
-  libusb_exit(ctx);
   return out;
 }
 
@@ -337,8 +344,28 @@ std::string format_usb_adapter(const UsbAdapterInfo &info) {
   return buf;
 }
 
+std::vector<std::string> analyze_usb_topology(const std::vector<UsbAdapterInfo> &devs) {
+  std::vector<std::string> warnings;
+  std::map<int, int> bus_counts;
+  for (const auto &d : devs) {
+    bus_counts[d.bus]++;
+    if (!d.superspeed) {
+      warnings.push_back("WARNING: Adapter " + adapter_key(d) + " (" + d.model_name +
+                         ") is on USB 2.0 HighSpeed — HDZero 40 MS/s will drop packets/mosaic. Move to a USB 3.0+ port!");
+    }
+  }
+  for (const auto &[bus, count] : bus_counts) {
+    if (count > 2) {
+      warnings.push_back("WARNING: " + std::to_string(count) + " adapters share USB bus " + std::to_string(bus) +
+                         ". For 3-4 simultaneous HDZero streams (~2.5 Gbps each), spread across separate USB 3.x root controllers.");
+    }
+  }
+  return warnings;
+}
+
 bool ensure_adapter_usb3(const UsbAdapterInfo &target, UsbAdapterInfo *updated_out,
-                         const std::atomic<bool> *cancel) {
+                         const std::atomic<bool> *cancel,
+                         const std::vector<std::pair<int, std::string>> &claimed_bus_ports) {
   if (updated_out) *updated_out = target;
   if (target.rtl_pid != wsdr::kPid8812bu || target.superspeed) return true;
 
@@ -350,12 +377,12 @@ bool ensure_adapter_usb3(const UsbAdapterInfo &target, UsbAdapterInfo *updated_o
   if (cancel && cancel->load(std::memory_order_relaxed)) return false;
   if (res != wsdr::Usb3Switch::Requested) return true;
 
-  // Wait for disconnect + re-enumeration (on macOS the port path often changes from the USB 2 hub to the USB 3 hub).
   if (!sleep_cancelable(800, cancel)) return false;
   for (int attempt = 0; attempt < 28; attempt++) {
     if (cancel && cancel->load(std::memory_order_relaxed)) return false;
     const auto devs = list_usb_adapters();
     for (const auto &d : devs) {
+      if (is_bus_port_claimed(d.bus, d.port, claimed_bus_ports)) continue;
       if (d.vid == target.vid && d.pid == target.pid && d.superspeed) {
         KP_LOGI("usbmode: re-enumerated as %s", format_usb_adapter(d).c_str());
         if (updated_out) *updated_out = d;
@@ -363,10 +390,10 @@ bool ensure_adapter_usb3(const UsbAdapterInfo &target, UsbAdapterInfo *updated_o
         return true;
       }
     }
-    // If it came back on the same USB 2 port (USB 2 cable/hub), accept it after a few polls.
     if (attempt >= 10) {
       for (const auto &d : devs) {
-        if (d.vid == target.vid && d.pid == target.pid) {
+        if (is_bus_port_claimed(d.bus, d.port, claimed_bus_ports)) continue;
+        if (d.vid == target.vid && d.pid == target.pid && d.bus == target.bus && d.port == target.port) {
           KP_LOGI("usbmode: remained on USB 2: %s", format_usb_adapter(d).c_str());
           if (updated_out) *updated_out = d;
           return true;

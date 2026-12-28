@@ -98,6 +98,8 @@ RadioStatus parse_radio_status(const std::string &j) {
   st.fallback = get_bool(j, "fallback", false);
   st.restarts = static_cast<uint64_t>(get_num(j, "restarts", 0));
   st.reopens = static_cast<uint64_t>(get_num(j, "reopens", 0));
+  st.bank_drops = static_cast<uint64_t>(get_num(j, "bank_drops", 0));
+  st.ship_max_us = get_num(j, "ship_max_us", 0);
   st.scan_step = static_cast<int>(get_num(j, "scan_step", 0));
   st.scan_steps = static_cast<int>(get_num(j, "scan_steps", 0));
 
@@ -105,6 +107,7 @@ RadioStatus parse_radio_status(const std::string &j) {
   st.hdz_format = get_str(j, "hdz_format");
   st.hdz_decoded = get_bool(j, "hdz_decoded", true);
   st.aspect = get_str(j, "aspect");
+  st.level_a = get_num(j, "level_a", 0.0);
 
   // Parse "ant_snr_db":[a,b]
   if (const size_t ap = find_key(j, "ant_snr_db"); ap != std::string::npos && ap < j.size() && j[ap] == '[') {
@@ -140,9 +143,27 @@ RadioStatus parse_radio_status(const std::string &j) {
     st.std_name = get_str(j, "std", vp, ve);
     st.colour = get_bool(j, "colour", false, vp, ve);
     st.holding = get_bool(j, "holding", false, vp, ve);
+    st.evm_db = get_num(j, "evm_db", 0, vp, ve);
+  }
+
+  // Nested "link":{...} HDZero data link / OSD
+  if (const size_t lp = find_key(j, "link"); lp != std::string::npos && lp < j.size() && j[lp] == '{') {
+    const size_t le = find_object_end(j, lp);
+    st.link_fc = get_str(j, "fc", lp, le);
+    st.link_cols = static_cast<int>(get_num(j, "cols", 0, lp, le));
+    st.link_rows = static_cast<int>(get_num(j, "rows", 0, lp, le));
+    st.link_packets = static_cast<uint64_t>(get_num(j, "packets", 0, lp, le));
+    st.link_bad = static_cast<uint64_t>(get_num(j, "bad", 0, lp, le));
+    st.link_vtx_temp = static_cast<int>(get_num(j, "vtx_temp", -1, lp, le));
   }
 
   return st;
+}
+
+int reported_watch_antennas(bool watching, int adapter_paths, bool diversity_one, int runtime_ants) {
+  if (!watching) return runtime_ants > 0 ? runtime_ants : 1;
+  if (adapter_paths >= 2 && !diversity_one) return 2;
+  return 1;
 }
 
 }  // namespace fpv
