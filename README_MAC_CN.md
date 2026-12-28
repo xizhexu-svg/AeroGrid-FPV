@@ -43,6 +43,8 @@ xattr -dr com.apple.quarantine "build-macos/FPV-QuadRX.app"
 
 插入 RTL8812BU / RTL8822BU USB 网卡。macOS 不需要 Zadig。冷启动若枚举成 USB 2，程序会尝试切到 USB 3。HDZero 需要 USB 3。
 
+> **注意**：**单卡只能实时接收 1 路图传**，多路同时低延迟接收需要多张独立 USB 3.0 网卡（**多卡多路，1 卡 1 路**）；单卡无法实现双路同时直收，仅支持分时轮询双路 / 多路（TDM）。
+
 查看设备：
 
 ```bash

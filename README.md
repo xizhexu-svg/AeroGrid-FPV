@@ -21,6 +21,10 @@
 
 ## 二、核心特性
 
+> **核心硬件原则：单卡只能一路，多卡才能多路**
+> - **单卡只能一路**：1 张 RTL8812BU / RTL8822BU 网卡同一时刻只能锁定 1 个频点，**只能实时接收 1 路图传**；**无法实现单卡双路同时直收**，单卡看双路/多路本质上只能算**单卡分时轮询（TDM）**（交替切频、另一路冻结，仅适合检查画面，不适合同时低延迟飞行）。
+> - **多卡多路**：想要几路同时低延迟接收，就需要插几张独立 USB 3.0 网卡（**1 卡 1 路、2 卡 2 路、4 卡 4 路，最高支持 8 卡 8 路**）。
+
 - **1~8 路多网卡真正并行低延迟接收**：插入多张 RTL8812BU / RTL8822BU USB 3.0 网卡时，每张网卡拥有独立的 `kp::Radio`、DSP 管线、GPU 纹理和 DVR 录像，互不阻塞。Windows 端按核轮询亲和性绑定（跳过 CPU 0 留给 UI/系统中断），默认关闭 VSync 并使用 `timeBeginPeriod(1)` 1ms 定时精度与局部条带（dirty-strip）纹理上传压低显示延迟。
 - **单卡分时轮询双路 / 多路监看（TDM）**：受单张 RTL8812BU / RTL8822BU 芯片硬件带宽与单 LO 限制，**无法实现真正的单卡双路同时直收**；仅插入 1 张网卡时，只能通过**单卡轮询双路 / 多路**（点顶栏 **轮询**、按 `T` 或启动加 `--tdm-quad`）分时切换频点监看（当前接收路标「轮询接收」，其余路冻结上一帧，仅适合检查画面，不适合同时低延迟飞行）。真正多路同时低延迟接收必须插入多张独立 USB 3.0 网卡（1 卡 1 路）。
 - **HDZero 数字图传增强与 Betaflight 飞控 OSD**：
@@ -47,7 +51,7 @@
 | `0BDA:A81A` | RTL8812EU | 实验性（偏 USB 2） |
 
 > **重要提示**：
-> - 一块 RTL8812BU / RTL8822BU 芯片同一时刻只能锁定一个中心频点（最高 ~40 MHz 带宽），**无法实现真正的单卡双路同时直收**（单卡双路本质上只能做**单卡分时轮询双路**）。**真正 2/4 路同时低延迟接收需要对应数量的独立 USB 3.0 网卡（1 卡 1 路）**。
+> - **单卡只能一路，多卡才能多路**：一块 RTL8812BU / RTL8822BU 芯片同一时刻只能锁定一个中心频点（最高 ~40 MHz 带宽），**无法实现真正的单卡双路同时直收**（单卡双路本质上只能做**单卡分时轮询双路**）。**1 卡 = 1 路，2 卡 = 2 路，4 卡 = 4 路，真正多路同时低延迟接收需要对应数量的独立 USB 3.0 网卡**。
 > - **HDZero 必须插在原生 USB 3.0（5 Gbps / SuperSpeed，`SSxx`）接口**。插在 USB 2.0 口、普通延长线或劣质扩展坞上会显示红色 `USB2!` 警告并严重花屏/马赛克。
 > - 多卡同时接收 3~4 路 HDZero 时，建议分散插入主板不同侧的 USB 3.x 主控制器，或使用独立主控的 PCIe USB 3.0 扩展卡。
 
@@ -227,6 +231,8 @@ macOS 无需 Zadig；冷启动若网卡枚举成 USB 2，程序会自动尝试�
 ## English Summary
 
 **AeroGrid-FPV** (formerly `FPV-QuadRX`, forked and heavily enhanced from [nkozawa/fpv-display](https://github.com/nkozawa/fpv-display)) is a native, cross-platform, multi-channel, low-latency 5.8 GHz FPV SDR ground station supporting **HDZero** (with decoded Betaflight OSD overlay) and **Analog FPV (NTSC/PAL)** via Realtek **RTL8812BU / RTL8822BU** USB 3.0 Wi-Fi adapters.
+
+> **Hardware rule**: **1 adapter = 1 simultaneous live channel; N adapters = N simultaneous channels** (up to 8). True single-adapter simultaneous dual-channel reception is not achievable — single-adapter dual/multi-channel is **TDM polling only**.
 
 ### Downloads ([Releases](https://github.com/xizhexu-svg/AeroGrid-FPV/releases))
 - **Windows (x64) Portable**: `AeroGrid-FPV-win64.zip` — **ready to run** (includes `fpv-quadrx.exe`, `SDL3.dll`, `ffmpeg.exe`, `osd/BTFL_000.bmp`, and `check_usb_windows.ps1`). Run `check_usb_windows.ps1` and switch adapter driver to `WinUSB` using [Zadig](https://zadig.akeo.ie/), then launch `fpv-quadrx.exe`.
