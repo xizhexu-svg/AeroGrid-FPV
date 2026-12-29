@@ -12,8 +12,8 @@
 | 平台 | 文件 | 当前状态 | 使用说明 |
 | :--- | :--- | :--- | :--- |
 | **Windows (x64)** | `AeroGrid-FPV-win64.zip` | ✅ **开箱即用（免安装）** | 解压后完成一次 Zadig `WinUSB` 驱动替换即可直接双击 `fpv-quadrx.exe` 使用（已内置 `SDL3.dll`、`ffmpeg.exe`、Betaflight OSD 字库 `osd/BTFL_000.bmp` 及 USB 诊断脚本） |
-| **macOS (Apple Silicon / Intel)** | **免编译 `.app` 安装包** | ⏳ **暂未上传，待后续补充** | 待朋友在 macOS 环境完成打包后会第一时间补充上传至 [GitHub Releases](https://github.com/xizhexu-svg/AeroGrid-FPV/releases) |
-| **macOS (源码编译包)** | `AeroGrid-FPV-macOS-src.zip` | ✅ **可下载后自行编译** | 当前需在 **macOS 13+** 上解压并运行 `./scripts/build-macos-quadrx.sh` 编译打包生成 `FPV-QuadRX.app`（详见下文 [macOS 编译指南](#四macos-源码编译与使用)） |
+| **macOS (Apple Silicon / M1–M4)** | `AeroGrid-FPV-macOS-arm64.zip` | ✅ **开箱即用（`.app` 打包版）** | 适用于 **macOS 13+** Apple Silicon 芯片，解压后如遇门禁提示先执行 `xattr -dr com.apple.quarantine "FPV-QuadRX.app"` 即可直接双击打开；无需 Zadig，已内置 SDL3、libusb、FFmpeg 与 Betaflight OSD 字库 |
+| **macOS (Intel `x86_64` / 自行编译)** | `AeroGrid-FPV-macOS-src.zip` | 🛠️ **源码编译包** | Intel Mac 或开发者如需自行编译，请下载源码包并在 macOS 13+ 上执行 `./scripts/build-macos-quadrx.sh` |
 
 请前往 **[GitHub Releases](https://github.com/xizhexu-svg/AeroGrid-FPV/releases)** 下载对应压缩包。
 
@@ -111,17 +111,28 @@ powershell -ExecutionPolicy Bypass -File .\check_usb_windows.ps1
 
 ---
 
-## 五、macOS 源码编译与使用
+## 五、macOS 使用与编译指南
 
-> **说明**：目前 macOS 免编译 `.app` 安装包暂未上传，需要等朋友编译打包完成后补充上传至 Releases。现在如需在 Mac 上使用，请先下载 `AeroGrid-FPV-macOS-src.zip`（或克隆本仓库），在 **macOS 13+** 上自行编译。
+### 方式一：Apple Silicon（M1 / M2 / M3 / M4）免编译直接使用（推荐）
 
-### 1. 安装依赖（Homebrew）
+1. 前往 [Releases](https://github.com/xizhexu-svg/AeroGrid-FPV/releases) 下载 **`AeroGrid-FPV-macOS-arm64.zip`** 并解压（要求 **macOS 13+**）。
+2. 如首次双击时系统提示“无法打开”或“已损坏”，请在终端中对解压出的应用执行一次移除隔离属性命令：
+   ```bash
+   xattr -dr com.apple.quarantine "FPV-QuadRX.app"
+   ```
+   （如不在当前目录，可先输入 `xattr -dr com.apple.quarantine ` 后直接把 `FPV-QuadRX.app` 拖入终端窗口再回车。）
+3. 双击 `FPV-QuadRX.app` 或执行 `open "FPV-QuadRX.app"` 启动。
+4. 插入 RTL8812BU / RTL8822BU USB 3.0 网卡即可接收；**macOS 无需 Zadig**，冷启动若网卡枚举成 USB 2，程序会自动尝试切到 USB 3（HDZero 必须运行在 USB 3 下）。录像和截图默认保存到 `~/Movies/FPV-QuadRX`。
+
+### 方式二：Intel Mac (`x86_64`) 或从源码自行编译
+
+#### 1. 安装依赖（Homebrew）
 ```bash
 brew install cmake pkg-config libusb sdl3 ffmpeg
 ```
 （`ffmpeg` 用于 MP4 DVR 录像；若检测到 Homebrew 的 `ffmpeg`，打包脚本会一并打入 `.app`。）
 
-### 2. 获取源码
+#### 2. 获取源码
 - **方式 A**：解压 `AeroGrid-FPV-macOS-src.zip` 并进入解压目录（源码包已包含子模块代码，无需再执行 `git submodule update`）。
 - **方式 B**：克隆 GitHub 仓库并初始化嵌套子模块：
   ```bash
@@ -132,7 +143,7 @@ brew install cmake pkg-config libusb sdl3 ffmpeg
   git -C third_party/kepyur/third_party/wifi-sdr submodule update --init external/devourer
   ```
 
-### 3. 一键编译并打包 `.app`
+#### 3. 一键编译并打包 `.app`
 ```bash
 chmod +x scripts/build-macos-quadrx.sh scripts/build-macos-app.sh
 ./scripts/build-macos-quadrx.sh
@@ -142,18 +153,12 @@ chmod +x scripts/build-macos-quadrx.sh scripts/build-macos-app.sh
 - `build-macos/FPV-QuadRX.app`
 - `dist/FPV-QuadRX-macOS-arm64.zip` 或 `dist/FPV-QuadRX-macOS-x86_64.zip`
 
-### 4. 启动与使用
+#### 4. 启动与查看设备
 ```bash
 open "build-macos/FPV-QuadRX.app"
-```
-如系统提示“无法打开”或已损坏，先移除隔离属性：
-```bash
+# 如系统提示无法打开：
 xattr -dr com.apple.quarantine "build-macos/FPV-QuadRX.app"
-```
-macOS 无需 Zadig；冷启动若网卡枚举成 USB 2，程序会自动尝试切到 USB 3。录像和截图默认保存到 `~/Movies/FPV-QuadRX`。
-
-查看设备：
-```bash
+# 查看设备：
 ./build-macos/fpv-quadrx --list-devices
 ```
 
@@ -236,7 +241,7 @@ macOS 无需 Zadig；冷启动若网卡枚举成 USB 2，程序会自动尝试�
 
 ### Downloads ([Releases](https://github.com/xizhexu-svg/AeroGrid-FPV/releases))
 - **Windows (x64) Portable**: `AeroGrid-FPV-win64.zip` — **ready to run** (includes `fpv-quadrx.exe`, `SDL3.dll`, `ffmpeg.exe`, `osd/BTFL_000.bmp`, and `check_usb_windows.ps1`). Run `check_usb_windows.ps1` and switch adapter driver to `WinUSB` using [Zadig](https://zadig.akeo.ie/), then launch `fpv-quadrx.exe`.
-- **macOS Prebuilt `.app`**: **Coming soon** (will be uploaded once built on macOS).
-- **macOS Source Pack**: `AeroGrid-FPV-macOS-src.zip` — build on macOS 13+ via `brew install cmake pkg-config libusb sdl3 ffmpeg && ./scripts/build-macos-quadrx.sh`.
+- **macOS (Apple Silicon, M1–M4)**: `AeroGrid-FPV-macOS-arm64.zip` — **ready to run** `.app` bundle for macOS 13+ (includes SDL3, libusb, FFmpeg, and Betaflight OSD font; no Zadig needed). If Gatekeeper warns on first launch, run `xattr -dr com.apple.quarantine "FPV-QuadRX.app"`.
+- **macOS Source Pack (Intel / build from source)**: `AeroGrid-FPV-macOS-src.zip` — build on macOS 13+ via `brew install cmake pkg-config libusb sdl3 ffmpeg && ./scripts/build-macos-quadrx.sh`.
 
 Licensed under **GPL-2.0-only**. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for third-party licenses and FFmpeg corresponding source information.

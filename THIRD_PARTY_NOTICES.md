@@ -131,6 +131,8 @@ The Windows portable release (`AeroGrid-FPV-win64.zip`) bundles **`ffmpeg.exe`**
   - Official FFmpeg Git repository: https://git.ffmpeg.org/ffmpeg.git
   - Gyan.dev Windows build scripts, dependencies, and release archive info: https://www.gyan.dev/ffmpeg/builds/
 
+The macOS Apple Silicon release (`AeroGrid-FPV-macOS-arm64.zip`) likewise bundles Homebrew's `ffmpeg` binary (and its relocated shared libraries under `Contents/Frameworks/`) solely as a separate external executable for optional DVR recording; upstream FFmpeg source is available at https://ffmpeg.org/download.html and Homebrew formula metadata at https://formulae.brew.sh/formula/ffmpeg.
+
 If you build AeroGrid-FPV from source yourself, FFmpeg is optional and only required for MP4 DVR recording.
 
 ---
